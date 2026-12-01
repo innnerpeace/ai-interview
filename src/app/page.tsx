@@ -54,7 +54,11 @@ const STEPS = [
 const FAQ = [
   {
     q: "需要註冊或付費嗎？",
-    a: "不需要。打開頁面、貼上職缺描述就能直接開始模擬面試。",
+    a: "不需要註冊，MockMate 本身也不收費。我們採用 BYOK（自備金鑰）模式：在「設定」輸入你自己的 OpenAI API Key，模型使用費用會直接計入你的 OpenAI 帳戶。",
+  },
+  {
+    q: "我的 OpenAI API Key 安全嗎？",
+    a: "金鑰只存在你瀏覽器的 localStorage。面試時會隨請求送到我們的伺服器，僅用來轉呼叫 OpenAI，伺服器不會儲存或記錄。使用公用電腦時，記得到設定頁移除金鑰。",
   },
   {
     q: "我的回答會被儲存嗎？",
@@ -184,7 +188,7 @@ export default function Landing() {
                 href="/interview"
                 className="group inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-blue-600 to-sky-500 px-6 py-3.5 font-semibold text-white shadow-lg shadow-blue-500/25 transition hover:shadow-blue-500/35"
               >
-                免費開始模擬面試
+                立即開始模擬面試
                 <span className="transition group-hover:translate-x-0.5">
                   <ArrowRight />
                 </span>
@@ -196,7 +200,7 @@ export default function Landing() {
                 看看怎麼運作
               </Link>
             </div>
-            <p className="mt-6 text-sm text-slate-500">免註冊 · 不儲存紀錄 · 支援任何職缺</p>
+            <p className="mt-6 text-sm text-slate-500">免註冊 · 自備 OpenAI 金鑰 · 支援任何職缺</p>
           </div>
 
           <ProductPreview />

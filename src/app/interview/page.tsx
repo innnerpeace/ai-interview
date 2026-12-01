@@ -1,7 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { Evaluation } from "../api/interview/route";
+import { API_KEY_HEADER } from "@/lib/apiKey";
+import { useApiKey } from "@/lib/useApiKey";
 
 type ChatMessage = { role: "interviewer" | "candidate"; content: string };
 
@@ -58,6 +61,8 @@ function ScoreRing({ score }: { score: number }) {
 }
 
 export default function InterviewPage() {
+  const apiKey = useApiKey();
+  const [needsKey, setNeedsKey] = useState(false);
   const [jobDescription, setJobDescription] = useState("");
   const [started, setStarted] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -79,10 +84,16 @@ export default function InterviewPage() {
     try {
       const res = await fetch("/api/interview", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          // BYOK：帶上使用者存在瀏覽器裡的 OpenAI API Key
+          [API_KEY_HEADER]: apiKey ?? "",
+        },
         body: JSON.stringify({ jobDescription, messages: history, totalQuestions }),
       });
       const data = await res.json();
+      // 401 代表金鑰沒設定或無效，顯示前往設定的連結
+      setNeedsKey(res.status === 401);
       if (!res.ok) throw new Error(data.error ?? "發生錯誤");
 
       if (data.done) {
@@ -149,7 +160,22 @@ export default function InterviewPage() {
               貼上職缺描述，AI 面試官會問你 {totalQuestions} 題，結束後給出評分、逐題點評與參考解答。
             </p>
 
-            <div className="mt-10 rounded-2xl border border-slate-200 bg-white p-6 backdrop-blur">
+            {apiKey === "" && (
+              <div className="mt-8 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-amber-200 bg-amber-50/70 px-5 py-4">
+                <div className="text-sm leading-relaxed text-amber-900">
+                  <span className="font-semibold">尚未設定 OpenAI API Key。</span>
+                  本服務使用你自己的金鑰呼叫模型，請先到設定頁輸入。
+                </div>
+                <Link
+                  href="/settings"
+                  className="shrink-0 rounded-full bg-slate-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-600"
+                >
+                  前往設定
+                </Link>
+              </div>
+            )}
+
+            <div className="mt-8 rounded-2xl border border-slate-200 bg-white p-6 backdrop-blur">
               <label htmlFor="jd" className="text-sm font-medium text-slate-800">
                 職缺描述
               </label>
@@ -186,6 +212,11 @@ export default function InterviewPage() {
               {error && (
                 <p className="mt-6 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
                   {error}
+                  {needsKey && (
+                    <Link href="/settings" className="ml-2 font-medium underline underline-offset-2">
+                      前往設定
+                    </Link>
+                  )}
                 </p>
               )}
 
@@ -193,7 +224,7 @@ export default function InterviewPage() {
                 <span className="text-xs text-slate-500">對話不會被儲存</span>
                 <button
                   onClick={start}
-                  disabled={!jobDescription.trim() || loading}
+                  disabled={!jobDescription.trim() || !apiKey || loading}
                   className={`${primaryBtn} px-6 py-3`}
                 >
                   開始面試 →
@@ -366,6 +397,11 @@ export default function InterviewPage() {
             {error && (
               <p className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
                 {error}
+                {needsKey && (
+                  <Link href="/settings" className="ml-2 font-medium underline underline-offset-2">
+                    前往設定
+                  </Link>
+                )}
               </p>
             )}
 

@@ -6,10 +6,16 @@
  * 伺服器根據「應徵者已經回答了幾題」決定這次要做什麼：
  *   - 還沒答完 → 請 AI 出下一題（或針對上一題追問）
  *   - 已經答完 → 請 AI 給總評分、每題點評與參考解答
+ *
+ * 採用 BYOK（Bring Your Own Key）模式：
+ * 伺服器不使用自己的 OpenAI 金鑰，而是使用前端在 header（x-openai-api-key）
+ * 帶來的「使用者自己的金鑰」，只用來轉呼叫 OpenAI，不會儲存或記錄。
  */
 
 // 引入 OpenAI 官方 SDK，用來呼叫 OpenAI 的 API
 import OpenAI from "openai";
+// BYOK：前端傳 API Key 用的 header 名稱（前後端共用同一個常數）
+import { API_KEY_HEADER } from "@/lib/apiKey";
 
 // ===== 常數設定 =====
 
@@ -44,11 +50,6 @@ export type Evaluation = {
   improvements: string[]; // 改進建議清單
   questions: QuestionReview[]; // 逐題解析
 };
-
-// ===== 建立 OpenAI 客戶端 =====
-// API key 從環境變數讀取（Next.js 會自動載入 .env.local）
-// 這段程式只在伺服器端執行，所以 key 不會外洩到瀏覽器
-const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
 // ===== 工具函式 =====
 
@@ -113,16 +114,26 @@ function pairQuestions(messages: ChatMessage[]) {
  *     totalQuestions: number,     // 總題數
  *     messages: ChatMessage[]     // 目前為止的對話紀錄
  *   }
+ * 另外必須在 header 帶上：x-openai-api-key: <使用者的 OpenAI API Key>
  *
  * 回傳兩種結果之一：
  *   出題時： { done: false, question, questionNumber, totalQuestions }
  *   結束時： { done: true, evaluation }
  */
 export async function POST(request: Request) {
-  // --- 步驟 1：確認伺服器有設定 API key，沒有就直接回錯誤 ---
-  if (!process.env.OPENAI_API_KEY) {
-    return Response.json({ error: "伺服器未設定 OPENAI_API_KEY" }, { status: 500 });
+  // --- 步驟 1：從 header 取出使用者自己的 OpenAI API Key（BYOK） ---
+  const apiKey = request.headers.get(API_KEY_HEADER)?.trim();
+  if (!apiKey) {
+    // 401 = 未提供憑證，前端看到會提示使用者去「設定」頁輸入金鑰
+    return Response.json(
+      { error: "請先到「設定」輸入你的 OpenAI API Key", code: "missing_api_key" },
+      { status: 401 },
+    );
   }
+
+  // 每個請求都用「該使用者的金鑰」建立一個 OpenAI 客戶端
+  // （不能像以前那樣全站共用一個 client，因為每個人的 key 不同）
+  const client = new OpenAI({ apiKey });
 
   // --- 步驟 2：解析請求內容（JSON） ---
   // 先把每個欄位型別設成 unknown，代表「還沒驗證過，不信任」
@@ -285,9 +296,32 @@ ${transcript}
       totalQuestions: total, // 總共幾題
     });
   } catch (err) {
-    // 呼叫 OpenAI 失敗（網路問題、key 無效、額度用完等），或 AI 回的 JSON 壞掉
-    // 詳細錯誤只印在伺服器終端機，不傳給前端（避免洩漏內部資訊）
-    console.error("[/api/interview]", err);
+    // OpenAI 回傳的錯誤：依狀態碼告訴使用者是哪裡出問題
+    if (err instanceof OpenAI.APIError) {
+      // 只記錄狀態碼與錯誤類型，不印出完整錯誤物件，避免金鑰相關資訊進到伺服器 log
+      console.error("[/api/interview] OpenAI error", err.status, err.code ?? err.type);
+      if (err.status === 401) {
+        return Response.json(
+          { error: "OpenAI API Key 無效，請到「設定」重新輸入", code: "invalid_api_key" },
+          { status: 401 },
+        );
+      }
+      if (err.status === 429) {
+        return Response.json(
+          { error: "OpenAI 額度不足或請求太頻繁，請檢查你的帳戶用量後再試" },
+          { status: 429 },
+        );
+      }
+      if (err.status === 403 || err.status === 404) {
+        return Response.json(
+          { error: `你的 API Key 無法使用模型 ${MODEL}，請確認帳戶權限` },
+          { status: 403 },
+        );
+      }
+    } else {
+      // 其他錯誤（網路問題、AI 回的 JSON 壞掉等）
+      console.error("[/api/interview]", err instanceof Error ? err.message : err);
+    }
     // 502 = 上游服務（OpenAI）出問題
     return Response.json({ error: "AI 服務暫時無法使用，請稍後再試" }, { status: 502 });
   }
